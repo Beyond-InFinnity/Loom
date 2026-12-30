@@ -1,11 +1,12 @@
-# TEMPORARY — DELETE once extension 0.4.0 has been live on AMO + Chrome
-# for a week or so (CORPUS_WIRING.md §7.2).
+# Names Netflix rows the extension saved without a title (CORPUS_WIRING.md §7.2).
 #
-# Extension builds ≤0.3.1 store corpus_media.title = "Netflix" (the literal
-# document.title of a watch page).  The forward fix (readMediaTitle) ships
-# with 0.4.0; until then this heals new junk/show-level rows daily by
-# resolving each movieId against Netflix's public title pages to
-# "Show — S1E5 Episode Name" (see scripts/backfill_netflix_titles.py).
+# It was written for builds ≤0.3.1, which stored the literal title "Netflix".
+# Those stopped, but current builds still save some episodes with a NULL title.
+# This looks each one up on Netflix's public title pages (see
+# scripts/backfill_netflix_titles.py).  Delete it once the extension saves
+# those titles itself and new NULL rows have stopped.
+#
+# GitHub disables scheduled workflows after 60 days without repo activity.
 #
 # Reuses the export workflow's CORPUS_DATABASE_URL secret (Railway
 # DATABASE_PUBLIC_URL).  No-ops green when the secret is unset.
@@ -25,7 +26,7 @@ on:
 jobs:
   backfill:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 

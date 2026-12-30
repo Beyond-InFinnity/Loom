@@ -1,16 +1,15 @@
-"""Backfill Netflix media titles with episode-level names — TEMPORARY.
+"""Backfill Netflix media titles from Netflix's public title pages.
 
-Why this exists (CORPUS_WIRING.md §7.2): extension builds ≤0.3.1 store
+Why this exists (CORPUS_WIRING.md §7.2): extension builds ≤0.3.1 stored
 ``corpus_media.title = "Netflix"`` (the literal document.title of a watch
-page).  The forward fix (CaptionPlatform.readMediaTitle, 2026-07-06) ships
-with extension 0.4.0 — until that's live on AMO + Chrome, new captures
-keep landing with junk titles.  This script heals them server-side, and
-also UPGRADES show-level titles to episode-level, which even 0.4.0's
-og:title-style sources can't always do retroactively.
+page).  0.4.0 reads the title from the player instead
+(CaptionPlatform.readMediaTitle), which ended that, but some episodes are
+still saved with a NULL title.  This script names them server-side, and
+also UPGRADES show-level titles to episode-level where Netflix's page allows.
 
 **Delete the daily workflow (.github/workflows/backfill-netflix-titles.yml)
-once 0.4.0 has been live for a week or so** — the script itself can stay
-for one-off use.
+once new NULL titles have stopped** — the script itself can stay for
+one-off use.
 
 How it resolves (all logged-out, public pages):
 
@@ -227,7 +226,9 @@ def main() -> int:
             WHERE platform = 'netflix'
               AND platform_media_id ~ '^[0-9]+$'
               AND (title IS NULL OR title = 'Netflix' OR position(%s in title) = 0)
-            ORDER BY id
+            -- Newest first, so a run cut short has already tried the new rows: the
+            -- oldest include ones Netflix has never named.
+            ORDER BY id DESC
             LIMIT %s
             """,
             (EPISODE_MARKER, args.limit),

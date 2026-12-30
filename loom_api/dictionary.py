@@ -323,29 +323,86 @@ def _decompose_ja(word: str, stem_defs: dict[str, Definition]) -> tuple[Definiti
     return tuple(parts)
 
 
+# Japanese compound fallback bounds — same reason as _ZH_DECOMPOSE_* below: the
+# words are request-controlled.
+_JA_DECOMPOSE_MAX_WORD_LEN = 16
+_JA_DECOMPOSE_MAX_WORDS = 200
+_JA_DECOMPOSE_MAX_PIECES = 6
+
+
+def _ja_compounds(words: Sequence[str]) -> dict[str, list]:
+    """word → [(surface, dictionary form), …] for the missed *words* that are
+    compounds (学生たち, お待ち, 10年, 書き終える)."""
+    words = [w for w in words if 2 <= len(w) <= _JA_DECOMPOSE_MAX_WORD_LEN]
+    if not words:
+        return {}
+    from loom_core.romanize import japanese_word_pieces  # lazy: heavy module
+    try:
+        found = japanese_word_pieces(sorted(words)[:_JA_DECOMPOSE_MAX_WORDS])
+    except Exception:
+        logger.exception("loom.dictionary ja decomposition failed")
+        return {}
+    return {w: p for w, p in found.items() if len(p) <= _JA_DECOMPOSE_MAX_PIECES}
+
+
+def _ja_join(pieces: list, i: int, j: int) -> str:
+    """Lookup key for pieces i..j-1 read as one word: the dictionary form of the
+    last one after the surfaces of the rest (書き + 終える)."""
+    form = pieces[j - 1][1]
+    return "".join(s for s, _ in pieces[i:j - 1]) + form if form else ""
+
+
+def _decompose_ja_compound(pieces: list, defs: dict[str, Definition]) -> tuple[Definition, ...]:
+    """Greedy longest match over whole pieces (花粉|症|持ち → 花粉症 + 持つ)."""
+    # An unlisted katakana word may be a name (シャーレイ): only a full match counts.
+    katakana = all("ァ" <= c <= "ー" for s, _ in pieces for c in s)
+    parts: list[Definition] = []
+    i = 0
+    while i < len(pieces):
+        for j in range(len(pieces), i, -1):
+            hit = defs.get(_norm(_ja_join(pieces, i, j)))
+            if hit is not None and hit.senses:
+                parts.append(hit)
+                i = j
+                break
+        else:
+            if katakana:
+                return ()
+            i += 1
+    return tuple(parts)
+
+
 def _lookup_ja_decomposition(
     words: Sequence[str],
     exact: dict[str, Definition],
     exact_lookup,
 ) -> dict[str, Definition]:
-    """Japanese honorific-peel fallback for missed words (see
-    _lookup_with_decomposition).  Batches every stem into one extra query."""
+    """Japanese fallback for missed words (see _lookup_with_decomposition): peel
+    a trailing honorific, else show the pieces of a compound.  Batches every
+    stem and piece into one extra query."""
     wanted = {_norm(w) for w in words if _norm(w)}
     missed = [w for w in wanted if w not in exact]
-    stems: set[str] = set()
     splits: dict[str, str] = {}   # word -> stem (only those with a honorific)
     for w in missed:
         sp = _split_ja_honorific(w)
         if sp is not None:
-            stem, _h = sp
-            splits[w] = stem
-            if stem:
-                stems.add(stem)
-    if not splits:
+            splits[w] = sp[0]
+    compounds = _ja_compounds([w for w in missed if w not in splits])
+    keys = {stem for stem in splits.values() if stem}
+    for pieces in compounds.values():
+        n = len(pieces)
+        keys.update(_ja_join(pieces, i, j) for i in range(n) for j in range(i + 1, n + 1))
+    keys.discard("")
+    if not splits and not keys:
         return exact
-    stem_defs = exact_lookup(sorted(stems)) if stems else {}
-    for w in splits:
-        parts = _decompose_ja(w, stem_defs)
+    defs = exact_lookup(sorted(keys)) if keys else {}
+    for w in missed:
+        if w in splits:
+            parts = _decompose_ja(w, defs)
+        elif w in compounds:
+            parts = _decompose_ja_compound(compounds[w], defs)
+        else:
+            continue
         if parts:
             exact[w] = Definition(
                 word=w, lang="ja", reading=None, senses=(), sources=(), parts=parts,
@@ -578,6 +635,8 @@ def _lookup_with_decomposition(
       that misses as a whole → peel the honorific (hardcoded gloss) and show
       the stem if it's a word.  Miss-gated, so lexicalized お...さん words
       (お母さん / 母さん / 赤ちゃん) that hit directly never decompose.
+      A compound JMdict doesn't list (学生たち / お待ち / 10年 / 書き終える)
+      → the entries of its pieces, cut by MeCab.
 
     ``exact_lookup(words) -> {word: Definition}`` is the store's direct-match."""
     exact = exact_lookup(words)

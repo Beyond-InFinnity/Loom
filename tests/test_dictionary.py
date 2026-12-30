@@ -455,10 +455,44 @@ def test_zh_decomposition_still_works_for_real_words(mem_store):
 
 
 def test_ja_no_decomposition_for_ordinary_miss(mem_store):
-    # A plain missing word (no honorific suffix) still just misses — the JA
-    # fallback only peels honorifics, it doesn't segment arbitrarily.
+    # A plain missing word (one inflected verb) still just misses — the JA
+    # fallback breaks down compounds, never a word from its inflection.
     mem_store.add("ja", "食", "しょく", [{"gloss": ["food"]}], source="jmdict")
     assert "刺さって" not in mem_store.lookup("ja", ["刺さって"])
+
+
+@pytest.mark.parametrize("word, parts", [
+    ("学生たち", ["学生", "達"]),
+    ("お待ち", ["待つ"]),
+    ("10年", ["年"]),
+    ("書き終える", ["書く", "終える"]),
+    ("花粉症持ち", ["花粉症", "持ち"]),          # the longest entry wins
+])
+def test_ja_compound_miss_shows_its_pieces(mem_store, word, parts):
+    pytest.importorskip("fugashi")
+    for head, reading in [("学生", "がくせい"), ("達", "たち"), ("待つ", "まつ"), ("年", "ねん"), ("書く", "かく"),
+                          ("終える", "おえる"), ("花粉", "かふん"), ("花粉症", "かふんしょう"), ("症", "しょう"),
+                          ("持ち", "もち"), ("尾", "お")]:
+        mem_store.add("ja", head, reading, [{"gloss": [head]}], source="jmdict")
+    d = mem_store.lookup("ja", [word])[word]
+    assert d.senses == ()
+    assert [p.word for p in d.parts] == parts
+
+
+def test_ja_compound_fallback_leaves_inflection_and_unknown_words(mem_store):
+    pytest.importorskip("fugashi")
+    mem_store.add("ja", "仕舞う", "しまう", [{"gloss": ["to finish"]}], source="jmdict")
+    mem_store.add("ja", "シャー", None, [{"gloss": ["shah"]}], source="jmdict")
+    # 刺さる isn't listed: its しまう is grammar, not a piece of the word.
+    assert mem_store.lookup("ja", ["刺さってしまった", "グルグルポン", "シャーレイ"]) == {}
+
+
+def test_ja_compound_fallback_is_bounded():
+    from loom_api.dictionary import _lookup_with_decomposition
+
+    lookup, seen = _recording_lookup()
+    _lookup_with_decomposition("ja", _pathological_words(400, 64) + _pathological_words(400, 16), lookup)
+    assert seen["max_batch"] < 6000
 
 
 def test_ja_honorific_decomposition_on_miss(mem_store):

@@ -4,8 +4,7 @@ Why this exists (CORPUS_WIRING.md §7.2): extension builds ≤0.3.1 stored
 ``corpus_media.title = "Netflix"`` (the literal document.title of a watch
 page).  0.4.0 reads the title from the player instead
 (CaptionPlatform.readMediaTitle), which ended that, but some episodes are
-still saved with a NULL title.  This script names them server-side, and
-also UPGRADES show-level titles to episode-level where Netflix's page allows.
+still saved with a NULL title.  This script names them server-side.
 
 **Delete the daily workflow (.github/workflows/backfill-netflix-titles.yml)
 once new NULL titles have stopped** — the script itself can stay for
@@ -22,10 +21,9 @@ How it resolves (all logged-out, public pages):
 4. Composed title: ``Show — S1E5 Episode Name`` (episode node found),
    else just ``Show`` (films, or episodes the cache doesn't embed).
 
-Selection: netflix rows whose title is NULL / 'Netflix' / show-level
-(no " — " marker).  Rows already carrying an episode marker — from this
-script OR a 0.4.0 capture — are never touched, so the two sources
-coexist.  Films re-resolve to the same value (no-op UPDATE).
+Selection: netflix rows whose title is NULL or 'Netflix'.  A row with any
+other title is never touched: the player's own title is better than the
+show page's, which may be another language's or the parent show's.
 
 Usage:
     DATABASE_URL=postgresql://... python scripts/backfill_netflix_titles.py
@@ -50,8 +48,7 @@ UA = (
     "Mozilla/5.0 (X11; Linux x86_64; rv:127.0) Gecko/20100101 Firefox/127.0"
 )
 
-# The em-dash separator doubles as the "episode-level already" marker; the
-# extension's readNetflixVideoTitle composes titles with the same "—".
+# Same separator as the extension's readNetflixVideoTitle.
 EPISODE_MARKER = "—"
 
 
@@ -225,13 +222,13 @@ def main() -> int:
             SELECT id, platform_media_id, title FROM corpus_media
             WHERE platform = 'netflix'
               AND platform_media_id ~ '^[0-9]+$'
-              AND (title IS NULL OR title = 'Netflix' OR position(%s in title) = 0)
+              AND (title IS NULL OR title = 'Netflix')
             -- Newest first, so a run cut short has already tried the new rows: the
             -- oldest include ones Netflix has never named.
             ORDER BY id DESC
             LIMIT %s
             """,
-            (EPISODE_MARKER, args.limit),
+            (args.limit,),
         ).fetchall()
         print(f"backfill_netflix_titles: {len(rows)} candidate row(s).")
 

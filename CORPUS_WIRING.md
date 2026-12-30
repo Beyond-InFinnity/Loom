@@ -406,8 +406,8 @@ R2.
    it are EXTRAPOLATED from the nearest embedded anchor (season id blocks
    are contiguous — verified Frieren 81726716=E1 → 81726741=E26 and
    Apothecary 81712072=E1 → 81712086=E15; capped ±40) → number-only
-   labels ("S1E11").  The script only touches rows whose title is NULL /
-   'Netflix' / lacks the " — " marker, so 0.4.0-captured titles are never
+   labels ("S1E11").  The script only touches rows whose title is NULL or
+   'Netflix', so titles the extension captured are never
    overwritten.  Fetches retry (Netflix's edge sporadically truncates the
    ~1.1 MB page).  Already-exported R2 Parquet keeps its junk titles
    (immutable files); the corpus tables are the healed source of truth.

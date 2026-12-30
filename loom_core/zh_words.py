@@ -32,13 +32,16 @@ _PEEL_FIRST = frozenset(
 # …and one it ENDS with.
 _PEEL_LAST = frozenset('我你您他她它咱是有要会能来去到了着过得地个些点里的吗吧呢啊')
 
+# X里 is a transliterated name (齐里, 哈里) after these, not "in the X" (牢里).
+_NAME_LI = frozenset('齐哈特杰亨莫米卡加拉泰比萨贝利科佩费西凯麦罗')
+
 # Second halves of Traditional words (我們, 哪裡, 什麼), never peeled apart.
 _TRAD_BOUND = frozenset('們裡裏麼麽兒樣個些邊')
 
 # Everyday CC-CEDICT words jieba's dictionary lacks whose edge character LOOKS
 # like one of the function characters above; never peeled.
 _KEEP_INVENTED = frozenset(
-    '不佳 不愿 不谢 他日 来袭 来钱 倒是 冒着 别看 到家 到账 合着 和好 和气 和牛 和解 和风 '
+    '不佳 不愿 不谢 不起 他日 来袭 来钱 倒是 冒着 别看 到家 到账 合着 和好 和气 和牛 和解 和风 '
     '哪像 在下 在即 在先 在行 地推 梦到 大有 将会 少来 对半 对味 对战 对打 对等 对路 '
     '怎能 忙着 快充 快进 快退 急着 想家 想通 才怪 把控 把妹 更胜 会话 爹地 有型 有电 '
     '有病 有福 有节 有请 有谱 有道 正着 没品 没跑 为人 为例 给力 老是 老去 着调 跳过 过多 过少 '
@@ -177,6 +180,10 @@ def refine_words(words: list, freq: Callable[[str], Optional[int]],
                     s = w
         if not freq(s):
             pieces = _peel(s, freq)
+            # 最后一个: the edges say 最|后一|个, the dictionary 最后|一个.
+            other = _split_phrase(s, freq) if len(pieces) > 1 else pieces
+            if 1 < len(other) <= len(pieces):
+                pieces = other
         elif s in _FINAL_PARTICLE:
             pieces = [s[:-1], s[-1]]
         elif s[0] in _SPLIT_FIRST and s not in _KEEP_WORDS:
@@ -199,10 +206,10 @@ def _peel(w: str, freq) -> list:
                 or s in _KEEP_WORDS)
 
     head, tail = [], []
-    while not is_word(w) and w[0] in _PEEL_FIRST:
+    while not is_word(w) and (w[0] in _PEEL_FIRST or head and w[0] == '的'):      # 我|的|车
         head.append(w[0])
         w = w[1:]
-    while not is_word(w) and w[-1] in _PEEL_LAST:
+    while not is_word(w) and w[-1] in _PEEL_LAST and not (len(w) == 2 and w[1] == '里' and w[0] in _NAME_LI):
         tail.append(w[-1])
         w = w[:-1]
     return head + [w] + tail[::-1]

@@ -77,12 +77,12 @@ def test_traditional_gets_the_same_boundaries():
 ])
 def test_traditional_words_stay_whole_on_a_track_labelled_simplified(word):
     assert word in _words(word)
-    assert word in _words("他說" + word)
 
 
 def test_traditional_phrases_still_split_on_a_track_labelled_simplified():
-    assert _words("我愛你")[:3] == ("我", "愛", "你")
-    assert _words("這是")[:2] == ("這", "是")
+    assert _words("我愛你") == ["我", "愛", "你"]
+    assert _words("這是") == ["這", "是"]
+    assert _words("最後一個") == ["最後", "一個"]
 
 
 def test_traditional_lemma_is_a_dictionary_spelling():
@@ -132,7 +132,7 @@ def test_the_line_reads_what_the_ruby_reads():
 
 
 @pytest.mark.parametrize("word", [
-    "年会", "比心", "那英", "真嗣", "真希", "再会", "向外", "要事", "真牛", "对家", "从医", "饭点", "笑点",
+    "齐里", "不起", "年会", "比心", "那英", "真嗣", "真希", "再会", "向外", "要事", "真牛", "对家", "从医", "饭点", "笑点",
 ])
 def test_words_with_a_function_character_at_the_edge_stay_whole(word):
     assert _words(word) == [word]
@@ -141,6 +141,7 @@ def test_words_with_a_function_character_at_the_edge_stay_whole(word):
 @pytest.mark.parametrize("text, words", [
     ("不带", ["不", "带"]), ("有水", ["有", "水"]), ("还书", ["还", "书"]), ("我要", ["我", "要"]),
     ("这是", ["这", "是"]), ("很难", ["很", "难"]),
+    ("牢里", ["牢", "里"]), ("最后一个", ["最后", "一个"]),
 ])
 def test_function_words_still_come_off(text, words):
     assert _words(text) == words

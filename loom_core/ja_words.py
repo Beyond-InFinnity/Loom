@@ -193,8 +193,8 @@ def _counted(num: Morph, prev_is_numeral: bool, counter: Morph, after: str) -> t
     return nk, base
 
 
-# 母 is はは alone but かあ in お母さん; likewise the other three.
-_KIN = {'母': 'カア', '父': 'トウ', '兄': 'ニイ', '姉': 'ネエ'}
+# 母 is はは alone but かあ in お母さん; likewise the others.
+_KIN = {'母': 'カア', '父': 'トウ', '兄': 'ニイ', '姉': 'ネエ', '祖母': 'バア', '祖父': 'ジイ'}
 _KIN_SUFFIX = frozenset({'さん', 'ちゃん', 'さま', '様', 'ちゃま'})
 # 人 is にん after a noun that is also a する verb (調理人, 交渉人: who does it) and
 # after these; after any other Sino-Japanese noun or place name

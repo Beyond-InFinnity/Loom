@@ -394,7 +394,8 @@ R2.
    `scripts/backfill_netflix_titles.py` + the daily GH Action
    `backfill-netflix-titles.yml` (reuses the `CORPUS_DATABASE_URL` secret;
    **DELETE the workflow once the extension stops saving NULL titles**; as of
-   2026-12 it still does, for some episodes).  All 25 then-existing rows now read `Show — S1E5 Episode Name`.
+   2026-12 it still does, for some episodes).  All 25 then-existing rows
+   were renamed to `Show — S1E5 Episode Name`.
    Method (logged-out public pages): `netflix.com/title/<movieId>`
    redirects episode IDs to the SHOW page, whose HTML embeds (a) the show
    name in `og:title` (the tag carries a `data-rh` attribute before

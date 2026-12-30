@@ -256,7 +256,8 @@ def _free_after(prev: Morph, noun: str) -> bool:
         return False
     if noun == '目' and (_is_counter(prev) or prev.surface[0] in _ARABIC or prev.surface[0] in _DIGIT):
         return False                                # 一日目, 三回目
-    return prev.pos3 == '副詞可能' or _is_counter(prev) or prev.surface in ('日中', '全て', 'みんな')
+    return prev.pos3 == '副詞可能' or _is_counter(prev) or prev.surface in ('日中', '全て', 'みんな') or (
+        prev.surface == '日' and noun != '目')           # 数日|雨
 
 
 def fix_readings(morphs: list) -> list:
@@ -372,9 +373,9 @@ _COMPOUND_VERB = frozenset(
 # 先生|席に戻って — so they join only in the words listed under them.
 _BOUND_NOUN = frozenset(
     '語機会式分地部感局年時日期県体券策円社率台度論画名詞数音層軍号表月陣刑区具回図兵札順菌湾主箋欲版'
-    '液代課減談班宅碑圧盤印工比炉艦栓弁行秒術節群賃項階増徒商講能糖膜管竜球径軸積剣盆腺巻法量賞額線像案職'
+    '液代課減談班宅碑圧盤印工比炉艦栓弁行秒術節群賃項階増徒商講能糖膜管竜球径軸積剣腺巻法量賞額線像案職面税婚葉楼魔嬢卿'
 )
-_PLACE_NOUN = frozenset('駅市州都府')              # after a place name: 東京|駅
+_PLACE_NOUN = frozenset('駅市州都府')              # after a place name: 東京|駅, テネシー|州
 _NOUN_COMPOUNDS = frozenset(
     'くの字 ローマ字 簡体字 繁体字 ほ乳瓶 ビール瓶 哺乳瓶 火炎瓶 魔法瓶 エッフェル塔 テレビ塔 広告塔 時計塔 '
     '管制塔 カウンター席 テラス席 テーブル席 予約席 助手席 喫煙席 指定席 操縦席 禁煙席 自由席 観客席 運転席 '
@@ -389,7 +390,9 @@ _NOUN_COMPOUNDS = frozenset(
     '声明文 平叙文 引用文 感想文 日本文 疑問文 紹介文 翻訳文 肯定文 通信文 使用例 具体例 死亡例 使用方 先生方 '
     '価格差 個人差 年齢差 温度差 停車駅 始発駅 終着駅 鉄道駅 凱旋門 登竜門 商売敵 土俵際 往生際 太陽熱 太陽王 '
     '発明王 石油王 女性客 宿泊客 常連客 招待客 旅行客 見物客 観光客 訪問客 通勤客 子宮癌 末期癌 皮膚癌 得意気 '
-    '文字列 時代劇 西部劇 曲線美 意地悪 日本茶 住宅難 生活難 財政難'.split()
+    '文字列 時代劇 西部劇 曲線美 意地悪 日本茶 住宅難 生活難 財政難 '
+    'ガス欠 バク転 バック転 丸一晩 反省点 脱脂綿 生物種 新刊本 情報通 太鼓判 規定食 生活苦 ピアノ曲 安全柵 ラム肉 '
+    'バス便 シャトル便'.split()
 )
 _PERSON_SUFFIX = frozenset('さん 様 さま ちゃん 君 くん 殿 氏 ちゃま'.split())
 # Nouns whose さん form is the everyday word.
@@ -592,7 +595,7 @@ def _joins(morphs: list, a: list, b: list) -> bool:
             and last.pos1 == '名詞' and last.pos3 != '副詞可能' and last.goshu in ('漢', '固', '外')
             and len(last.surface) >= 2):
         return s in _BOUND_NOUN or last.surface + s in _NOUN_COMPOUNDS or (
-            s in _PLACE_NOUN and last.pos3 == '地名')
+            s in _PLACE_NOUN and (last.pos3 == '地名' or s in '市州' and last.pos2 == '固有名詞'))
     return False
 
 

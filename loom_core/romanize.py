@@ -4003,6 +4003,11 @@ def _zh_segment_compute(clean: str, traditional: bool) -> tuple:
     return tuple(words), simplified
 
 
+@functools.lru_cache(maxsize=4096)
+def _simplified_word(word: str) -> str:
+    return _get_t2s().convert(word)
+
+
 def _zh_cut(simplified: str) -> list:
     """jieba's words for a Simplified line, with its boundary mistakes repaired
     (loom_core/zh_words.py).  Concatenation of the result == the input."""
@@ -4010,7 +4015,7 @@ def _zh_cut(simplified: str) -> list:
     import logging as _logging
     _logging.getLogger('jieba').setLevel(_logging.WARNING)
     words = list(jieba.cut(simplified))          # loads the dictionary
-    return zh_words.refine_words(words, jieba.dt.FREQ.get)
+    return zh_words.refine_words(words, jieba.dt.FREQ.get, _simplified_word)
 
 
 def _jieba_words(clean: str, *, traditional: bool = False) -> list:

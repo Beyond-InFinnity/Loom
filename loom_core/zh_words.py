@@ -154,25 +154,40 @@ def traditional_lemma(word: str) -> str:
     return word
 
 
-def refine_words(words: list, freq: Callable[[str], Optional[int]]) -> list:
+def refine_words(words: list, freq: Callable[[str], Optional[int]],
+                 simplify: Optional[Callable[[str], str]] = None) -> list:
     """jieba's *words* with the repairs above.  *freq* gives a word's count in
-    jieba's dictionary (0 / None: not a word)."""
+    jieba's dictionary (0 / None: not a word).  *simplify* converts Traditional to
+    Simplified: an unknown word may be a Traditional one (沒有, 覺得) on a track
+    labelled Simplified, and is judged by its Simplified form."""
     out: list = []
     for w in words:
         if len(w) < 2 or not _is_han(w):
             out.append(w)
-        elif not freq(w):
+            continue
+        s = w
+        if not freq(w):
             # 們 裡 麼 … : Traditional text on a track labelled Simplified.
             if len(w) == 2 and w[1] in _TRAD_BOUND:
                 out.append(w)
                 continue
-            out.extend(_peel(w, freq))
-        elif w in _FINAL_PARTICLE:
-            out += [w[:-1], w[-1]]
-        elif w[0] in _SPLIT_FIRST and w not in _KEEP_WORDS:
-            out.extend(_split_phrase(w, freq))
+            if simplify:
+                s = simplify(w)
+                if len(s) != len(w):
+                    s = w
+        if not freq(s):
+            pieces = _peel(s, freq)
+        elif s in _FINAL_PARTICLE:
+            pieces = [s[:-1], s[-1]]
+        elif s[0] in _SPLIT_FIRST and s not in _KEEP_WORDS:
+            pieces = _split_phrase(s, freq)
         else:
             out.append(w)
+            continue
+        end = 0
+        for piece in pieces:                     # cut the word as written
+            out.append(w[end:end + len(piece)])
+            end += len(piece)
     return _repair_patterns(out, freq)
 
 

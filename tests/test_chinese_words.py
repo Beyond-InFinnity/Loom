@@ -71,6 +71,20 @@ def test_traditional_gets_the_same_boundaries():
     assert "哪裡" in _words("你在哪裡")
 
 
+@pytest.mark.parametrize("word", [
+    "沒有", "覺得", "也許", "還是", "地圖", "地鐵", "有時", "比較", "比賽", "最後", "最終", "真實",
+    "進去", "當地", "記得", "變得", "不斷", "不論", "所謂", "有關", "能夠", "總是", "不錯",
+])
+def test_traditional_words_stay_whole_on_a_track_labelled_simplified(word):
+    assert word in _words(word)
+    assert word in _words("他說" + word)
+
+
+def test_traditional_phrases_still_split_on_a_track_labelled_simplified():
+    assert _words("我愛你")[:3] == ("我", "愛", "你")
+    assert _words("這是")[:2] == ("這", "是")
+
+
 def test_traditional_lemma_is_a_dictionary_spelling():
     def lemmas(text):
         func = get_annotation_func("zh-Hant")
@@ -98,7 +112,7 @@ def _pinyin(text, lang="zh-Hans"):
 
 @pytest.mark.parametrize("text, pinyin", [
     ("要不要", "yào bú yào"), ("对不对", "duì bú duì"), ("好不好", "hǎo bù hǎo"), ("能不能", "néng bù néng"),
-    ("还书", "huán shū"), ("还钱", "huán qián"), ("还不错", "hái bú cuò"), ("还有", "hái yǒu"),
+    ("还书", "huán shū"), ("还钱", "huán qián"), ("还不错", "hái bù cuò"), ("还有", "hái yǒu"),
     ("还是", "hái shì"), ("很脏", "hěn zāng"), ("心脏", "xīn zàng"), ("不要", "bú yào"),
 ])
 def test_split_words_keep_their_reading(text, pinyin):

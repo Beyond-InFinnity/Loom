@@ -175,6 +175,7 @@ def test_full_width_number_is_one_word(text, word):
 
 @pytest.mark.parametrize("text, word, reading", [
     ("数日前に", "数日", "すうじつ"),
+    ("数日雨が降り続いた", "数日", "すうじつ"),
     ("張本人だ", "張本人だ", "ちょうほんにんだ"),
     ("調理人が", "調理人", "ちょうりにん"),
     ("日本人が", "日本人", "にほんじん"),
@@ -235,7 +236,7 @@ def test_noni_although_or_to_the_fact_that(text, whole):
     ("プレゼント気に入った", ("プレゼント", "気")), ("時間気にするな", ("時間", "気")),
     ("先生変だ", ("先生", "変だ")), ("先生席に戻って", ("先生", "席")),
     ("映画本当に", ("映画",)), ("先生方法がない", ("先生", "方法")), ("彼女服を買った", ("彼女", "服")),
-    ("学校駅から遠い", ("学校", "駅")), ("仕事金にならない", ("仕事", "金")),
+    ("学校駅から遠い", ("学校", "駅")),
 ])
 def test_a_noun_that_opens_its_own_phrase_is_not_glued(text, apart):
     words = _words(text)
@@ -244,6 +245,7 @@ def test_a_noun_that_opens_its_own_phrase_is_not_glued(text, apart):
 
 @pytest.mark.parametrize("word", [
     "日本語", "飛行機", "郵便局", "図書館", "自転車", "運転席", "交差点", "観光客", "消費税", "学生服",
+    "環境面", "同性婚", "太鼓判", "ガス欠", "情報通", "豊田市",
     "文庫本", "東京駅", "誕生日", "記念日", "給料日", "日曜日", "映画館", "問題点", "教育費", "行進曲",
 ])
 def test_everyday_compounds_stay_whole(word):

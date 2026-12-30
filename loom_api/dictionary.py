@@ -252,6 +252,11 @@ def _decompose_zh(word: str, sub_defs: dict[str, Definition]) -> tuple[Definitio
     its substrings → Definition).  Walks left→right taking the longest prefix
     that IS a headword; unknown characters are skipped.  Returns the component
     Definitions (empty if nothing matched)."""
+    # "X or not" (要不要, 喜不喜欢) is X and 不.  Greedy reads 要不 "otherwise" + 要.
+    head, _, rest = word.partition("不")
+    if head and rest.startswith(head) and rest in sub_defs:
+        return tuple(sub_defs[p] for p in (rest, "不") if p in sub_defs)
+
     chars = list(word)
     n = len(chars)
     parts: list[Definition] = []

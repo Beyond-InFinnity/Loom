@@ -119,6 +119,20 @@ def test_zh_decomposition_is_longest_match(mem_store):
     assert [p.word for p in d.parts] == ["一", "帽子"]  # 帽子 grouped, not 帽+子
 
 
+@pytest.mark.parametrize("word, parts", [
+    ("要不要", ["要", "不"]),           # not 要不 "otherwise" + 要
+    ("喜不喜欢", ["喜欢", "不"]),
+    ("可不可以", ["可以", "不"]),       # not 可不 + 可以
+    ("能不够", ["能", "不够"]),         # not a question: longest match as before
+    ("不要", ["不", "要"]),
+])
+def test_zh_x_or_not_x_is_x_and_not(mem_store, word, parts):
+    for w in "要 不 要不 能 喜 喜欢 可 可以 可不 够 不够".split():
+        mem_store.add("zh", w, "x", [{"gloss": [w]}], source="cc-cedict")
+    d = mem_store.lookup("zh", [word])[word]
+    assert [p.word for p in d.parts] == parts
+
+
 def test_zh_no_decomposition_when_nothing_matches(mem_store):
     assert "虚构词" not in mem_store.lookup("zh", ["虚构词"])
 

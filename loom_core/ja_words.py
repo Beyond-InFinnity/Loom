@@ -525,7 +525,11 @@ def _fixed_at(morphs: list, i: int, n: int):
         if nxt.surface == 'に' and not _takes_ni(morphs, i):
             return i + 1, 'のに'
         if nxt.surface == 'で' and (after is None or after.surface not in ('は', 'も')):
-            return i + 1, 'ので'
+            # 難しいのである: the explanatory のだ, not "because".
+            far = morphs[i + 3] if i + 3 < n else None
+            is_noda = after is not None and after.surface in ('ある', 'あっ', 'あろう', 'あろ', 'あり', 'あれ') and not (
+                far is not None and far.surface.startswith('がた'))
+            return i + 1, 'のだ' if is_noda else 'ので'
     if s == 'もし':
         for phrase in ('もしかして', 'もしかしたら', 'もしかすると'):
             j = _phrase_end(morphs, i, phrase)

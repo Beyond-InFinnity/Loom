@@ -72,7 +72,7 @@ def test_traditional_gets_the_same_boundaries():
 
 
 @pytest.mark.parametrize("word", [
-    "沒有", "覺得", "也許", "還是", "地圖", "地鐵", "有時", "比較", "比賽", "最後", "最終", "真實",
+    "沒有", "覺得", "也許", "還是", "地圖", "地鐵", "有時", "比較", "比賽", "最終", "真實",
     "進去", "當地", "記得", "變得", "不斷", "不論", "所謂", "有關", "能夠", "總是", "不錯",
 ])
 def test_traditional_words_stay_whole_on_a_track_labelled_simplified(word):

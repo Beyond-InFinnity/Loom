@@ -149,7 +149,7 @@ def _counted(num: Morph, prev_is_numeral: bool, counter: Morph, after: str) -> t
     last = _last_digit(n)
     arabic = n[-1] in _ARABIC
     nk, ck = num.kana, counter.kana
-    if c == '日' and n[-1] in '数幾':              # 数日 すうじつ, 幾日 いくにち
+    if c == '日' and (n[-1] in '数幾' or nk in ('トオ', 'ハツ')):     # 数日 すうじつ, 幾日 いくにち, 二百十日
         return nk, ck
     if c == '日':
         plain = n.translate({0xFF10 + i: 0x30 + i for i in range(10)})
@@ -256,6 +256,8 @@ def _free_after(prev: Morph, noun: str) -> bool:
         return False
     if noun == '目' and (_is_counter(prev) or prev.surface[0] in _ARABIC or prev.surface[0] in _DIGIT):
         return False                                # 一日目, 三回目
+    if noun == '金' and prev.surface == '時':
+        return False                                # 一時金 いちじきん
     return prev.pos3 == '副詞可能' or _is_counter(prev) or prev.surface in ('日中', '全て', 'みんな') or (
         prev.surface == '日' and noun != '目')           # 数日|雨
 
@@ -392,7 +394,8 @@ _NOUN_COMPOUNDS = frozenset(
     '発明王 石油王 女性客 宿泊客 常連客 招待客 旅行客 見物客 観光客 訪問客 通勤客 子宮癌 末期癌 皮膚癌 得意気 '
     '文字列 時代劇 西部劇 曲線美 意地悪 日本茶 住宅難 生活難 財政難 '
     'ガス欠 バク転 バック転 丸一晩 反省点 脱脂綿 生物種 新刊本 情報通 太鼓判 規定食 生活苦 ピアノ曲 安全柵 ラム肉 '
-    'バス便 シャトル便'.split()
+    'バス便 シャトル便 アキレス腱 コロナ禍 不整脈 不文律 予告編 住民票 内閣府 城下町 慣用句 披露宴 最高検 横断幕 '
+    '沿海州 浮動票 皇太子妃 立法府 近代詩 風物詩'.split()
 )
 _PERSON_SUFFIX = frozenset('さん 様 さま ちゃん 君 くん 殿 氏 ちゃま'.split())
 # Nouns whose さん form is the everyday word.

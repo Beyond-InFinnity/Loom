@@ -4164,6 +4164,17 @@ def _ordinal_yi_citation(run: str, readings: list, style) -> list:
     return readings
 
 
+def _hanzi_word_readings(word: str, following: str, style) -> list:
+    """_hanzi_run_readings of a Simplified *word*, read inside a phrase where its
+    neighbour or its shape decides the reading (zh_words.reading_context)."""
+    context = zh_words.reading_context(word, following)
+    if context is None:
+        return _hanzi_run_readings(word, style)
+    phrase, positions = context
+    readings = _hanzi_run_readings(phrase, style)
+    return [readings[k] for k in positions]
+
+
 def _mandarin_readings(clean: str, *, traditional: bool, style) -> tuple:
     """``(words, readings)`` for Mandarin Pinyin / Zhuyin — ONE reading per
     character of `clean`, chosen from WORD context.
@@ -4199,7 +4210,7 @@ def _mandarin_readings(clean: str, *, traditional: bool, style) -> tuple:
     words, lookup = _zh_segment(clean, traditional=traditional)
     readings = [None] * len(clean)
     end = 0
-    for word in words:
+    for w, word in enumerate(words):
         i, end = end, end + len(word)
         while i < end:
             if not _is_cjk(clean[i]):
@@ -4210,14 +4221,17 @@ def _mandarin_readings(clean: str, *, traditional: bool, style) -> tuple:
                 j += 1
             run = clean[i:j]
             src = lookup[i:j] if lookup is not None else run
+            following = ''
+            if j == end and w + 1 < len(words):
+                following = (lookup or clean)[end:end + len(words[w + 1])]
             if src == run:
-                got = _hanzi_run_readings(run, style)
+                got = _hanzi_word_readings(run, following, style)
             else:
-                tone = _hanzi_run_readings(src, Style.TONE)
+                tone = _hanzi_word_readings(src, following, Style.TONE)
                 if all(_bridged_reading_ok(o, s, r) for o, s, r in zip(run, src, tone)):
-                    got = tone if style == Style.TONE else _hanzi_run_readings(src, style)
+                    got = tone if style == Style.TONE else _hanzi_word_readings(src, following, style)
                 else:
-                    got = _hanzi_run_readings(run, style)
+                    got = _hanzi_word_readings(run, following, style)
             readings[i:j] = got
             i = j
     return words, readings

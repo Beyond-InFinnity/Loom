@@ -88,3 +88,45 @@ def test_traditional_zhe_is_read_as_the_particle(text, zhe):
     func = get_annotation_func("zh-Hant")
     assert dict(func(text))["著"] == zhe
     assert zhe in get_romanizer("zh-Hant")(text).lower()
+
+
+# --- found by a corpus comparison: each fix, and what it must not undo ---------
+
+def _pinyin(text, lang="zh-Hans"):
+    return " ".join(s[1] for s in get_annotation_func(lang)(text) if s[1])
+
+
+@pytest.mark.parametrize("text, pinyin", [
+    ("要不要", "yào bú yào"), ("对不对", "duì bú duì"), ("好不好", "hǎo bù hǎo"), ("能不能", "néng bù néng"),
+    ("还书", "huán shū"), ("还钱", "huán qián"), ("还不错", "hái bú cuò"), ("还有", "hái yǒu"),
+    ("还是", "hái shì"), ("很脏", "hěn zāng"), ("心脏", "xīn zàng"), ("不要", "bú yào"),
+])
+def test_split_words_keep_their_reading(text, pinyin):
+    assert _pinyin(text) == pinyin
+
+
+@pytest.mark.parametrize("text, pinyin", [
+    ("還書", "huán shū"), ("還在", "hái zài"), ("很髒", "hěn zāng"), ("心臟", "xīn zàng"), ("要不要", "yào bú yào"),
+])
+def test_traditional_split_words_keep_their_reading(text, pinyin):
+    assert _pinyin(text, "zh-Hant") == pinyin
+
+
+def test_the_line_reads_what_the_ruby_reads():
+    assert "huán" in get_romanizer("zh-Hans")("我去还书").lower()
+    assert "zāng" in get_romanizer("zh-Hans")("很脏").lower()
+
+
+@pytest.mark.parametrize("word", [
+    "年会", "比心", "那英", "真嗣", "真希", "再会", "向外", "要事", "真牛", "对家", "从医", "饭点", "笑点",
+])
+def test_words_with_a_function_character_at_the_edge_stay_whole(word):
+    assert _words(word) == [word]
+
+
+@pytest.mark.parametrize("text, words", [
+    ("不带", ["不", "带"]), ("有水", ["有", "水"]), ("还书", ["还", "书"]), ("我要", ["我", "要"]),
+    ("这是", ["这", "是"]), ("很难", ["很", "难"]),
+])
+def test_function_words_still_come_off(text, words):
+    assert _words(text) == words

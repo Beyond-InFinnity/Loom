@@ -45,6 +45,32 @@ _KEEP_INVENTED = frozenset(
     '过高 过低 过当 过审 过得 长得 试着 总有 习得 让球 赋能 上个 下个 真香 真题 这下'.split()
 )
 
+# The rest of CC-CEDICT that the edge rule would cut (年会, 比心, 对家), measured by
+# looking up each entry alone, plus a few common names.  Left out, so still split:
+# a verb and its object or particle, where the two words say it all
+# (不带 不比 有水 闭着 还书 没人住).
+_KEEP_CEDICT = frozenset(
+    '年会 比心 周会 组会 园游会 签唱会 顶会 季会 延会 预会 开小会 奥会 夏奥会 消基会 世维会 贵格会 积代会 '
+    '禹会 郡会 马会 修会 傅会 会否 会士 会安 会幕 会攻 会门 '
+    '我操 我司 太过 太半 再会 再临 再制 再育 再迁 有次 有够 有局 有息 有朝 有木有 有气音 有穷 有解 有顷 有颌 有夏 '
+    '万有 惯有 育有 别有 另有 别庄 别脸 好过 单过 大过 小过 委过 饶过 杨过 硬要 势要 津要 自要 只消 待要 '
+    '不差 不日 不亚 不伦 不儿 不分系 不吉 不大离 不大离儿 不怠 不才 不拉几 不拉叽 不月 不死药 不沾锅 不溶 不睦 '
+    '不离儿 不给力 不舍 不速 不题 没人味 没六儿 没溜儿 '
+    '要事 要债 要功 要径 要政 要末 要枢 要目 要端 要角 要路 真牛 真亮 真声 真如 真姬菇 真核 真版 真道 真际 '
+    '和面 和政 与格 向外 向盘 利他 他信 他律 他性 他者 他者化 但书 但尼生 为夫 为师 为父 从何 从俭 从兄 从动 从化 '
+    '从化区 从医 从吏 从子 从影 从母 从父 从略 从者 从艺 对亲 对价 对句 对合 对家 对心 对杯 对标 对案 对消 对版 对眼 '
+    '对表 对课 对谈 对跖点 对门 对马 比冲 比安 比干 比年 比捕 比杆赛 比烂 比耶 比赞 快取 快手 快测 快消 快转 快鱼 '
+    '来事 来台 来安 来文 来朝 来港 来火 来示 来神 来项 元来 尔来 旺来 硬来 仙去 去国 去声 去程 拚去 涤去 '
+    '老到 尽到 到付 煞到 得文 得瑟 得直 得证 确是 横是 求是 才媛 刚需 就口 就服 所多玛 着然 护着 依着 循着 '
+    '水着 无着 花着 被面 把立 更代 更博 更张 更楼 更递 善能 大能 失能 奇能 帕能 惠能 慧能 猪悟能 欧了 傻大个 '
+    '过刊 过劳 过劳肥 过塑 过庭录 过犯 过胶 过身 还口 还报 还本 往死里 日里 旋里 东仓里 加达里 嘉柏隆里 个护 个资 '
+    '饭点 笑点 泪点 尿点 卡点 哑点 噪点 埋点 应点 拱点 近拱点 远拱点 原爆点 汇点 波点 绩点 聚点 触控点 返点 银点 '
+    '锚点 静点 止点 每常 地书 地函 地史 地堑 地接 地景 地暖 地检署 地皇 地笼 地藏 地调 地返 地速 低地 僻地 县地 填地 '
+    '抓地 拔地 收地 敌地 标地 栖地 校地 绕地 裸地 门地 馆地 那世 那坡 那堤 那提 那摩温 那知 那阵 那鸿书 这厮 这嘎达 '
+    '这末 宝丽来 敖贝得 '
+    '那英 真嗣 真希'.split()
+)
+
 # Pronoun / demonstrative first characters whose dictionary phrases are split
 # (step 2), and the words starting with them that ARE words.  The list is the
 # CC-CEDICT entries with such a first character (the class is closed: these are
@@ -154,7 +180,8 @@ def _peel(w: str, freq) -> list:
     """Step 1: strip function characters off the edges of an invented word,
     until what is left is a word (or one character)."""
     def is_word(s: str) -> bool:
-        return len(s) < 2 or bool(freq(s)) or s in _KEEP_INVENTED or s in _KEEP_WORDS
+        return (len(s) < 2 or bool(freq(s)) or s in _KEEP_INVENTED or s in _KEEP_CEDICT
+                or s in _KEEP_WORDS)
 
     head, tail = [], []
     while not is_word(w) and w[0] in _PEEL_FIRST:
@@ -254,3 +281,22 @@ def _repair_patterns(words: list, freq) -> list:
             continue
         out.append(w)
     return out
+
+
+# After 还 "give back" (huán): what is given back, or how the giving goes.
+# Anything else leaves it as 还 "still" (hái), its reading alone.
+_GIVEN_BACK = frozenset('书 钱 债 款 款项 账 帐 车 本金 贷款 人情 了 给 清 不起 得起 不清 不了'.split())
+
+
+def reading_context(word: str, following: str) -> Optional[tuple]:
+    """``(phrase, positions)``: read *word* as those characters of *phrase*,
+    because pypinyin's reading of the word by itself is a different one.
+    None for the ordinary word.  Both arguments are Simplified."""
+    if len(word) == 1:
+        if word == '脏':
+            return '很脏', (1,)                   # zāng "dirty", not zàng "organ"
+        if word == '还' and following in _GIVEN_BACK:
+            return '归还', (1,)
+    elif len(word) == 3 and word[1] == '不' and word[0] == word[2]:
+        return word[1:], (1, 0, 1)               # 要不要 has the bú of 不要
+    return None

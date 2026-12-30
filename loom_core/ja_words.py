@@ -86,7 +86,7 @@ for _kind, _entries in {
     't': '頭トウ 点テン 通ツウ 着チャク 丁目チョウメ 等トウ 体タイ',
     'h': '本ホン 匹ヒキ 杯ハイ 票ヒョウ 遍ヘン',
     'p': '分フン 泊ハク 発ハツ 歩ホ 拍ハク 敗ハイ',
-    '-': '時ジ 時間ジカン 人ニン 羽ワ 枚マイ 台ダイ 度ド 番バン 円エン 年ネン 秒ビョウ',
+    '-': '話ワ 時ジ 時間ジカン 人ニン 羽ワ 枚マイ 台ダイ 度ド 番バン 円エン 年ネン 秒ビョウ',
 }.items():
     for _entry in _entries.split():
         _cut = next(i for i in range(1, len(_entry))
@@ -124,6 +124,15 @@ _FREE_NOUN = {'君': 'キミ', '酒': 'サケ', '雨': 'アメ', '家': 'イエ'
 _NATIVE_COUNTED = frozenset('晩 箱 部屋 皿 粒 言 瓶'.split())
 
 
+def _arabic_numeral(m: Morph) -> Morph:
+    """１０ and other full-width numbers UniDic lists as nouns (テン "ten"), as
+    the numerals the rules here look for."""
+    if m.pos2 == '数詞' or not m.surface or not all(c in _ARABIC for c in m.surface):
+        return m
+    return m._replace(kana=None, pos1='名詞', pos2='数詞', pos3='', lemma=m.surface,
+                      orth_base='', lform='', kana_base='', goshu='')
+
+
 def _last_digit(numeral: str) -> str:
     """The digit whose sound meets the counter: 20 → 十, 300 → 百, 15 → 五."""
     if numeral[-1] not in _ARABIC:
@@ -140,6 +149,8 @@ def _counted(num: Morph, prev_is_numeral: bool, counter: Morph, after: str) -> t
     last = _last_digit(n)
     arabic = n[-1] in _ARABIC
     nk, ck = num.kana, counter.kana
+    if c == '日' and n[-1] in '数幾':              # 数日 すうじつ, 幾日 いくにち
+        return nk, ck
     if c == '日':
         plain = n.translate({0xFF10 + i: 0x30 + i for i in range(10)})
         if arabic and plain in _ARABIC_DAY and not prev_is_numeral:
@@ -202,7 +213,7 @@ _KIN_SUFFIX = frozenset({'さん', 'ちゃん', 'さま', '様', 'ちゃま'})
 _NIN = frozenset(
     '料理 管理 商売 案内 代理 世話 仕事 支配 保証 苦労 弁護 通行 使用 怪我 相続 仲介 発起 '
     '見物 下宿 同居 貧乏 参考 被告 請負 用心 後見 選挙 遺産 奉公 公証 証 病 罪 何 門 犯罪 '
-    '保護 介護 紹介 監視 看護 執行 依頼 受託 差出 受取 付添 渡世'.split()
+    '保護 介護 紹介 監視 看護 執行 依頼 受託 差出 受取 付添 渡世 張本'.split()
 )
 # する nouns that take じん all the same.
 _SURU_JIN = frozenset('渡来 教養'.split())
@@ -214,20 +225,29 @@ _THROUGHOUT = frozenset('一日 一晩 一年 今日 世界 日本 国 家 村 �
 _WEEKDAY = frozenset('月曜 火曜 水曜 木曜 金曜 土曜 日曜'.split())
 
 
-def _nani(nxt: Optional[Morph]) -> bool:
+def _nani(nxt: Optional[Morph], after: Optional[Morph]) -> bool:
     """何 before *nxt* is なに (何を, 何が, 何する) — not なん (何で, 何の, 何時)."""
     if nxt is None:
         return True
     if nxt.pos1 == '助動詞':                                   # 何だ 何です 何だろう
         return False
     if nxt.pos1 == '助詞':
-        # なん before a d / t / n sound, but 何に is なに.
-        return nxt.surface == 'に' or nxt.surface[0] not in 'でどだとてなのっ'
-    if nxt.surface in ('語', '色', '系', '県', '党'):
+        # なん before a d / t / n sound (何じゃ too), but 何に is なに.
+        return nxt.surface == 'に' or nxt.surface[0] not in 'でどだとてなのっじ'
+    if nxt.surface in ('語', '色', '系', '型', '座', '県', '党', '味'):
         return True
-    if _is_counter(nxt) or _is_numeral(nxt) or nxt.pos1 == '接尾辞':
-        return False
-    return nxt.pos2 != '副詞可能'                              # 何曜日, 何年
+    if nxt.surface in ('一', 'ひと') and after is not None and after.surface == 'つ':
+        return True                                            # 何一つ なにひとつ
+    if nxt.pos1 == '名詞':
+        # 何人, 何曲, 何部屋 count; 何勉強してる asks what.
+        return nxt.pos3.startswith('サ変') and after is not None and after.lemma == '為る'
+    return nxt.pos1 != '接尾辞'
+
+
+def _is_event_day(noun: Morph, day: Morph) -> bool:
+    """日 "the day of" after a Sino-Japanese する noun: 誕生|日, 給料|日, 発売|日."""
+    return day.kana in ('ヒ', 'ビ') and len(noun.surface) == 2 and noun.goshu == '漢' and (
+        noun.pos3.startswith('サ変') or noun.surface in ('給料', '祝祭'))
 
 
 def _free_after(prev: Morph, noun: str) -> bool:
@@ -241,7 +261,7 @@ def _free_after(prev: Morph, noun: str) -> bool:
 
 def fix_readings(morphs: list) -> list:
     """*morphs* (one parse) with the context-decided readings corrected."""
-    out = list(morphs)
+    out = [_arabic_numeral(m) for m in morphs]
 
     def put(i: int, kana: Optional[str]) -> None:
         if kana and kana != out[i].kana:
@@ -267,7 +287,7 @@ def fix_readings(morphs: list) -> list:
             if nxt is not None and nxt.surface in _KIN_SUFFIX:
                 put(i, _KIN[s])
         elif s == '何':
-            if m.kana == 'ナン' and _nani(nxt):
+            if m.kana == 'ナン' and _nani(nxt, out[i + 2] if i + 2 < n else None):
                 put(i, 'ナニ')
         if prev is None:
             continue
@@ -284,6 +304,8 @@ def fix_readings(morphs: list) -> list:
             continue
         if s == '日' and prev.surface in _WEEKDAY:
             put(i, 'ビ')
+        elif s == '日' and _is_event_day(prev, m):
+            put(i, 'ビ')                                # 誕生日 たんじょうび
         elif s == '人' and m.kana == 'ニン' and prev.pos1 in ('名詞', '形状詞') and not _is_numeral(prev):
             does_it = prev.pos3 == 'サ変可能' and prev.surface not in _SURU_JIN
             if not does_it and prev.surface not in _NIN and (
@@ -309,7 +331,26 @@ _INTERROGATIVE = frozenset('何 なん なに 誰 だれ いつ どこ 何処 �
 # Conjunctions UniDic cuts into copula + particle when they open a clause.
 _CONJUNCTIONS = tuple(sorted(
     'でも だって だから だけど だけども だが では なのに なので ですから ですけど ですが だったら '
-    'それでも それで それなら それじゃ それじゃあ'.split(), key=len, reverse=True))
+    'それでも それでは それで それなら それじゃ それじゃあ'.split(), key=len, reverse=True))
+# …and what turns one back into それ + で + a judgement of it: それ|で|いい "that will
+# do", それ|じゃ|だめ "that won't do".
+_THAT_WILL_DO = frozenset(
+    '良い 良し 大丈夫 結構 オーケー OK ＯＫ 十分 充分 全部 全て 間に合う 足りる 満足 構う 終わり 終わる 決まり 決まる '
+    'お仕舞い 御仕舞い 仕舞い 終い 御終い お終い 正しい 済む'.split())
+_THAT_WONT_DO = frozenset('駄目 足りる 行ける 不十分 不充分 困る 無い 良い 済む 遅い'.split())
+_NOT_CONJUNCTION = {
+    'それで': _THAT_WILL_DO, 'それでも': frozenset('良い 構う 大丈夫 結構'.split()),
+    'それでは': _THAT_WONT_DO, 'それじゃ': _THAT_WONT_DO, 'それじゃあ': _THAT_WONT_DO,
+}
+# What takes に: 見ている|の|に|気づく "notice that …", not のに "although".
+_TAKES_NI = frozenset('気付く 慣れる 飽きる 驚く びっくり 対する 夢中 熱中 適する 最適 役立つ'.split())
+# These too, but only after a plain verb (成功した|のに|失敗した "succeeded, but …").
+_TAKES_NI_AFTER_VERB = frozenset(
+    '成功 失敗 反対 賛成 貢献 抵抗 興味 余念 忙しい 苦労 精一杯 十分 充分 必要 便利 不便 時間 費やす 掛かる 使う '
+    '同意 手間取る 耐える 専念 集中 没頭 協力 参加 躊躇 丁度 快適 手一杯 役'.split())
+# どう|して|おく "how to leave it": the helping verbs after して.  Before anything
+# else どうして is "why".
+_HELPS_SHITE = frozenset('欲しい 貰う 上げる 差し上げる 置く 呉れる 遣る 下さる 頂く 居る おる る た てる'.split())
 # Prefixes that make one word with what follows.  Not 約 / 各 / 本 / 当 / 超 …,
 # which stay a word of their own (約|百人, 各|チーム).
 _PREFIX_POLITE = frozenset({'お', '御', 'ご'})
@@ -323,6 +364,32 @@ _COMPOUND_VERB = frozenset(
     '付ける 付く 回る 回す 返す 取る 落とす 落ちる 出る 立てる 立つ 去る 抜く 尽くす 忘れる 損ねる '
     '慣れる 易い 難い 辛い 入れる 入る 寄る 寄せる 殺す 捨てる 替える 換える 変える 越える 越す 逃す '
     '違う 残す 残る 得る 兼ねる 巡る 渡す 渡る'.split()
+)
+# One-kanji Sino-Japanese nouns that finish the word before them (日本|語,
+# 飛行|機, 郵便|局).  Counted on 60k Tatoeba lines: these follow a noun at least as
+# often as they stand alone.  The others (気 本 席 変 駅 方 …) usually start a
+# phrase of their own once a subtitle drops the particle — プレゼント|気に入った,
+# 先生|席に戻って — so they join only in the words listed under them.
+_BOUND_NOUN = frozenset(
+    '語機会式分地部感局年時日期県体券策円社率台度論画名詞数音層軍号表月陣刑区具回図兵札順菌湾主箋欲版'
+    '液代課減談班宅碑圧盤印工比炉艦栓弁行秒術節群賃項階増徒商講能糖膜管竜球径軸積剣盆腺巻法量賞額線像案職'
+)
+_PLACE_NOUN = frozenset('駅市州都府')              # after a place name: 東京|駅
+_NOUN_COMPOUNDS = frozenset(
+    'くの字 ローマ字 簡体字 繁体字 ほ乳瓶 ビール瓶 哺乳瓶 火炎瓶 魔法瓶 エッフェル塔 テレビ塔 広告塔 時計塔 '
+    '管制塔 カウンター席 テラス席 テーブル席 予約席 助手席 喫煙席 指定席 操縦席 禁煙席 自由席 観客席 運転席 '
+    '優先席 料理番 留守番 電話番 恋愛運 単行本 参考本 文庫本 漫画本 ショック死 大量死 孤独死 感電死 '
+    '窒息死 自然死 過労死 スプレー缶 ドラム缶 セーラー服 ベビー服 体操服 作業服 学生服 宇宙服 戦闘服 '
+    '既製服 燕尾服 紳士服 迷彩服 チャーター便 宅配便 定期便 最終便 直行便 直通便 航空便 速達便 テーマ曲 交響曲 '
+    '前奏曲 協奏曲 歌謡曲 狂詩曲 行進曲 日本食 機内食 流動食 病院食 自然食 プラス面 マイナス面 仏頂面 '
+    '機能面 社会面 精神面 経済面 財政面 資金面 平行棒 用心棒 ライフル銃 散弾銃 機関銃 世話役 仲介役 案内役 '
+    '監査役 相談役 調整役 中心核 原子核 交差点 先制点 共通点 分岐点 北極点 及第点 合格点 合流点 問題点 妥協点 '
+    '小数点 平均点 改善点 最高点 決勝点 疑問点 相違点 着眼点 落第点 類似点 交響詩 叙事詩 叙情詩 人間愛 動物愛 '
+    '同性愛 母性愛 祖国愛 自己愛 人頭税 住民税 地方税 所得税 法人税 消費税 物品税 相続税 間接税 会話文 問題文 '
+    '声明文 平叙文 引用文 感想文 日本文 疑問文 紹介文 翻訳文 肯定文 通信文 使用例 具体例 死亡例 使用方 先生方 '
+    '価格差 個人差 年齢差 温度差 停車駅 始発駅 終着駅 鉄道駅 凱旋門 登竜門 商売敵 土俵際 往生際 太陽熱 太陽王 '
+    '発明王 石油王 女性客 宿泊客 常連客 招待客 旅行客 見物客 観光客 訪問客 通勤客 子宮癌 末期癌 皮膚癌 得意気 '
+    '文字列 時代劇 西部劇 曲線美 意地悪 日本茶 住宅難 生活難 財政難'.split()
 )
 _PERSON_SUFFIX = frozenset('さん 様 さま ちゃん 君 くん 殿 氏 ちゃま'.split())
 # Nouns whose さん form is the everyday word.
@@ -370,6 +437,35 @@ def _fixed_groups(morphs: list) -> dict:
     return found
 
 
+def _takes_ni(morphs: list, i: int) -> bool:
+    """Whether の|に at *i* is "to the fact that …", asked for by what follows."""
+    prev, after = morphs[i - 1], morphs[i + 2] if i + 2 < len(morphs) else None
+    if after is None:
+        return False
+    if after.surface in ('は', 'も') or after.lemma in ('為る', '決める') or after.lemma in _TAKES_NI:
+        return True
+    if after.surface == '気':                    # 気がつく, 気を取られる
+        return i + 4 < len(morphs) and morphs[i + 4] is not None and morphs[i + 4].lemma in ('付く', '取る')
+    return after.lemma in _TAKES_NI_AFTER_VERB and prev.lemma not in (
+        'た', 'だ', 'ない', 'ず', '有る', '居る', 'てる') and prev.pos1 != '形容詞'
+
+
+def _does_how(morphs: list, k: int) -> bool:
+    """Whether どう|して before *k* is "do it how", not どうして "why"."""
+    m = morphs[k] if k < len(morphs) else None
+    if m is None:
+        return False
+    after = morphs[k + 1] if k + 1 < len(morphs) else None
+    if m.lemma == '良い':                          # どうしていいか, but どうしていい人が…
+        return m.cform.startswith(('終止形', '連体形')) and (_is_break(after) or after.pos1 == '助詞')
+    if m.lemma not in _HELPS_SHITE:
+        return False
+    if m.lemma in ('居る', '呉れる', '遣る', '上げる') and after is not None and after.lemma in ('ない', 'ず', '無い'):
+        return False                               # どうしていないの "why isn't he here"
+    # 置いて, 上げて in kanji are the verbs themselves.
+    return m.lemma in ('欲しい', '下さる', '頂く', '貰う') or not _has_kanji(m.surface)
+
+
 def _fixed_at(morphs: list, i: int, n: int):
     m = morphs[i]
     s = m.surface
@@ -388,6 +484,14 @@ def _fixed_at(morphs: list, i: int, n: int):
                         if phrase in ('でも', 'では') and j + 1 < n and morphs[j + 1] is not None \
                                 and morphs[j + 1].lemma in ('無い', '有る', 'ない'):
                             continue
+                        if phrase in _NOT_CONJUNCTION:
+                            k = j + 1
+                            if k < n and morphs[k] is not None and morphs[k].surface in ('お', '御', 'もう'):
+                                k += 1
+                            if k < n and morphs[k] is not None and (
+                                    morphs[k].lemma in _NOT_CONJUNCTION[phrase]
+                                    or morphs[k].surface in _NOT_CONJUNCTION[phrase]):
+                                return None
                         return j, phrase
     if s in _INTERROGATIVE and m.pos1 == '代名詞' and nxt.pos1 in ('助詞', '助動詞'):
         t = nxt.surface
@@ -415,7 +519,7 @@ def _fixed_at(morphs: list, i: int, n: int):
             return j + 1, 'かもしれない'
         return j, 'かも'
     if s == 'の' and m.pos2 == '準体助詞' and prev is not None and prev.pos1 in _PREDICATE:
-        if nxt.surface == 'に' and (after is None or after.lemma not in ('為る', '決める')):
+        if nxt.surface == 'に' and not _takes_ni(morphs, i):
             return i + 1, 'のに'
         if nxt.surface == 'で' and (after is None or after.surface not in ('は', 'も')):
             return i + 1, 'ので'
@@ -429,8 +533,7 @@ def _fixed_at(morphs: list, i: int, n: int):
         if j > i:
             return j, 'どうしても'
         j = _phrase_end(morphs, i, 'どうして')
-        if j > i and not (j + 1 < n and morphs[j + 1] is not None and morphs[j + 1].lemma in (
-                '居る', 'る', 'た', 'てる', 'おる', '呉れる', '遣る', 'も', '下さる')):
+        if j > i and not _does_how(morphs, j + 1):
             return j, 'どうして'
         if nxt.surface == 'も' and nxt.pos1 == '助詞':
             return i + 1, 'どうも'
@@ -481,11 +584,15 @@ def _joins(morphs: list, a: list, b: list) -> bool:
         if last.pos1 != '動詞' or not last.cform.startswith('連用形-一般'):
             return False
         return nxt.lemma in _COMPOUND_VERB or (nxt.surface == 'なさい' and nxt.lemma == '為さる')
-    # 日本|語, 誕生|日, 飛行|機: a one-kanji Sino-Japanese noun is bound.
+    # 誕生|日 たんじょうび.
+    if s == '日' and nxt.kana == 'ビ' and _is_event_day(last, nxt):
+        return True
+    # 日本|語, 飛行|機: a bound one-kanji Sino-Japanese noun.
     if (nxt.pos1 == '名詞' and nxt.pos2 == '普通名詞' and len(s) == 1 and is_kanji(s) and nxt.goshu == '漢'
             and last.pos1 == '名詞' and last.pos3 != '副詞可能' and last.goshu in ('漢', '固', '外')
             and len(last.surface) >= 2):
-        return True
+        return s in _BOUND_NOUN or last.surface + s in _NOUN_COMPOUNDS or (
+            s in _PLACE_NOUN and last.pos3 == '地名')
     return False
 
 

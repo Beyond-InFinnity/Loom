@@ -151,3 +151,105 @@ def test_every_token_spells_its_spans():
 def test_romaji_line_reads_the_counter_too():
     # The numeral that ends in ッ is written together with its counter.
     assert get_romanizer("ja")("もう一回").lower().endswith("ikkai")
+
+
+# --- found by a corpus comparison: each fix, and what it must not undo ---------
+
+@pytest.mark.parametrize("text, reading", [
+    ("１０人", "にん"), ("１９人", "にん"), ("４０人", "にん"), ("５０人", "にん"), ("３人", "にん"),
+    ("１０分", "ぷん"), ("１０本", "ぽん"), ("１０日", "か"), ("１００円", "えん"), ("第１０話", "わ"),
+    ("10人", "にん"), ("10分", "ぷん"),
+])
+def test_full_width_numbers_count_like_any_other(text, reading):
+    assert [s[1] for s in _ANNOTATE(text) if s[1]][-1] == reading
+    assert _words(text) == [text]
+
+
+@pytest.mark.parametrize("text, word", [
+    ("１０．５倍だ", "１０．５倍だ"), ("１０.５％", "１０.５"), ("１，０００円", "１，０００円"),
+    ("第１０回の", "第１０回"),
+])
+def test_full_width_number_is_one_word(text, word):
+    assert word in _words(text)
+
+
+@pytest.mark.parametrize("text, word, reading", [
+    ("数日前に", "数日", "すうじつ"),
+    ("張本人だ", "張本人だ", "ちょうほんにんだ"),
+    ("調理人が", "調理人", "ちょうりにん"),
+    ("日本人が", "日本人", "にほんじん"),
+    # 何 counting something
+    ("何曲歌う", "何曲", "なんきょく"), ("何種類ある", "何種類", "なんしゅるい"),
+    ("何回も", "何回", "なんかい"), ("何人いる", "何人", "なんにん"),
+    ("何か食べたい", "何か", "なにか"), ("何もない", "何も", "なにも"),
+    ("何を見る", "何", "なに"), ("何が好き", "何", "なに"), ("何に使う", "何", "なに"),
+    ("何で来た", "何で", "なんで"), ("何の話", "何", "なん"),
+])
+def test_reading_found_on_the_corpus(text, word, reading):
+    assert _token(text, word)[3] == reading
+
+
+@pytest.mark.parametrize("text, nani", [
+    ("何曲", "なん"), ("何種類", "なん"), ("何部屋", "なん"), ("何文字", "なん"), ("何チーム", "なん"),
+    ("何試合", "なん"), ("何じゃこりゃ", "なん"), ("何だ", "なん"), ("何度も", "なん"),
+    ("何か", "なに"), ("何も", "なに"), ("何を", "なに"), ("何が", "なに"), ("何色", "なに"),
+    ("何語", "なに"), ("何勉強してるの", "なに"), ("何食べる", "なに"), ("何一つない", "なに"),
+])
+def test_nan_or_nani(text, nani):
+    assert "".join(s[1] or s[0] for s in _ANNOTATE(text)).startswith(nani)
+
+
+@pytest.mark.parametrize("text, words", [
+    ("どうしていいか分からない", ["どう", "して", "いい", "か"]),
+    ("どうしてほしい", ["どう", "して"]),
+    ("どうしてあげたら", ["どう", "して"]),
+    ("どうしておけば", ["どう", "して"]),
+    ("どうしてもらう", ["どう", "して"]),
+    ("どうして泣いてるの", ["どうして"]),
+    ("どうしていないの", ["どうして"]),
+    ("どうしていい人が死ぬの", ["どうして", "いい"]),
+    ("どうしても行きたい", ["どうしても"]),
+    ("それでいい", ["それ", "で"]),
+    ("それで十分だ", ["それ", "で"]),
+    ("それで、どうなったの", ["それで"]),
+    ("それで彼は帰った", ["それで"]),
+    ("それでも行く", ["それでも"]),
+])
+def test_phrase_is_whole_only_when_it_is_the_phrase(text, words):
+    assert _words(text)[:len(words)] == words
+
+
+@pytest.mark.parametrize("text, whole", [
+    ("彼がいるのに気づいた", False), ("早起きするのに慣れる", False), ("泳ぐのに成功した", False),
+    ("説得するのに失敗した", False), ("読むのに時間がかかる", False), ("泣いているのに気がついた", False),
+    ("成功したのに失敗した", True), ("約束したのに来なかった", True), ("雨なのに出かけた", True),
+    ("知ってるのに", True),
+])
+def test_noni_although_or_to_the_fact_that(text, whole):
+    words = _words(text)
+    assert ("のに" in words) is whole
+    assert whole or "に" in words
+
+
+@pytest.mark.parametrize("text, apart", [
+    ("プレゼント気に入った", ("プレゼント", "気")), ("時間気にするな", ("時間", "気")),
+    ("先生変だ", ("先生", "変だ")), ("先生席に戻って", ("先生", "席")),
+    ("映画本当に", ("映画",)), ("先生方法がない", ("先生", "方法")), ("彼女服を買った", ("彼女", "服")),
+    ("学校駅から遠い", ("学校", "駅")), ("仕事金にならない", ("仕事", "金")),
+])
+def test_a_noun_that_opens_its_own_phrase_is_not_glued(text, apart):
+    words = _words(text)
+    assert tuple(words[:len(apart)]) == apart
+
+
+@pytest.mark.parametrize("word", [
+    "日本語", "飛行機", "郵便局", "図書館", "自転車", "運転席", "交差点", "観光客", "消費税", "学生服",
+    "文庫本", "東京駅", "誕生日", "記念日", "給料日", "日曜日", "映画館", "問題点", "教育費", "行進曲",
+])
+def test_everyday_compounds_stay_whole(word):
+    assert word in _words(word + "が")
+
+
+def test_day_of_an_event_is_bi():
+    assert _token("誕生日が", "誕生日")[3] == "たんじょうび"
+    assert _token("発売日が", "発売日")[3] == "はつばいび"

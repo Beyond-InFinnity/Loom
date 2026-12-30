@@ -144,6 +144,8 @@ def _counted(num: Morph, prev_is_numeral: bool, counter: Morph, after: str) -> t
         plain = n.translate({0xFF10 + i: 0x30 + i for i in range(10)})
         if arabic and plain in _ARABIC_DAY and not prev_is_numeral:
             return nk, 'カ'
+        if n == '四':                            # 十四日 じゅうよっか, 二十四日 にじゅうよっか
+            return _DAY[n], 'カ'
         if not prev_is_numeral and n in _DAY:
             return _DAY[n], 'カ'
         return nk, 'ニチ'
@@ -194,13 +196,16 @@ def _counted(num: Morph, prev_is_numeral: bool, counter: Morph, after: str) -> t
 # 母 is はは alone but かあ in お母さん; likewise the other three.
 _KIN = {'母': 'カア', '父': 'トウ', '兄': 'ニイ', '姉': 'ネエ'}
 _KIN_SUFFIX = frozenset({'さん', 'ちゃん', 'さま', '様', 'ちゃま'})
-# Compounds whose 人 is にん; after any other Sino-Japanese noun or place name
+# 人 is にん after a noun that is also a する verb (調理人, 交渉人: who does it) and
+# after these; after any other Sino-Japanese noun or place name
 # it is じん (日本人, 外国人, 社会人).
 _NIN = frozenset(
     '料理 管理 商売 案内 代理 世話 仕事 支配 保証 苦労 弁護 通行 使用 怪我 相続 仲介 発起 '
     '見物 下宿 同居 貧乏 参考 被告 請負 用心 後見 選挙 遺産 奉公 公証 証 病 罪 何 門 犯罪 '
     '保護 介護 紹介 監視 看護 執行 依頼 受託 差出 受取 付添 渡世'.split()
 )
+# する nouns that take じん all the same.
+_SURU_JIN = frozenset('渡来 教養'.split())
 # "All through / all over …": 中 is じゅう after these (世界中), ちゅう elsewhere
 # (仕事中, 午前中).  The noun before it is then read as a free word (村中 むらじゅう).
 _FREE_READING = {'今日': 'キョウ', '国': 'クニ', '家': 'イエ', '村': 'ムラ',
@@ -280,7 +285,8 @@ def fix_readings(morphs: list) -> list:
         if s == '日' and prev.surface in _WEEKDAY:
             put(i, 'ビ')
         elif s == '人' and m.kana == 'ニン' and prev.pos1 in ('名詞', '形状詞') and not _is_numeral(prev):
-            if prev.surface not in _NIN and (
+            does_it = prev.pos3 == 'サ変可能' and prev.surface not in _SURU_JIN
+            if not does_it and prev.surface not in _NIN and (
                     prev.goshu in ('漢', '固', '外') or prev.pos2 == '固有名詞'):
                 put(i, 'ジン')
         elif (_is_numeral(prev) or prev.surface == '何') and (
@@ -419,6 +425,9 @@ def _fixed_at(morphs: list, i: int, n: int):
             if j > i:
                 return j, phrase
     if s == 'どう':
+        j = _phrase_end(morphs, i, 'どうしても')
+        if j > i:
+            return j, 'どうしても'
         j = _phrase_end(morphs, i, 'どうして')
         if j > i and not (j + 1 < n and morphs[j + 1] is not None and morphs[j + 1].lemma in (
                 '居る', 'る', 'た', 'てる', 'おる', '呉れる', '遣る', 'も', '下さる')):

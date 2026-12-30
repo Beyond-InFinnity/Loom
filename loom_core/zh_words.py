@@ -61,6 +61,13 @@ _KEEP_WORDS = frozenset(
     '那阵子 那达慕 那话儿 那厮 那还用说 那坡县'.split()
 )
 
+# jieba's entries that are a word plus a final 吧 / 吗 (电影吧 from 看电影吧).  Its
+# other 吧 entries are bars: 酒吧, 网吧, 咖啡吧.
+_FINAL_PARTICLE = frozenset(
+    '电影吧 音乐吧 图片吧 小说吧 看吧 玩吧 去死吧 回家吧 快睡吧 聊聊吧 安歇吧 算了吧 好了吧 '
+    '好了吗 懂吗 有事吗 有用吗 爱我吗'.split()
+)
+
 _WEEKDAY_CHARS = frozenset('一二三四五六日天')
 _WEEK_WORDS = ('星期', '礼拜')
 _NUMERALS = frozenset('〇零一二两三四五六七八九十百千万亿几半0123456789０１２３４５６７８９')
@@ -134,6 +141,8 @@ def refine_words(words: list, freq: Callable[[str], Optional[int]]) -> list:
                 out.append(w)
                 continue
             out.extend(_peel(w, freq))
+        elif w in _FINAL_PARTICLE:
+            out += [w[:-1], w[-1]]
         elif w[0] in _SPLIT_FIRST and w not in _KEEP_WORDS:
             out.extend(_split_phrase(w, freq))
         else:
@@ -236,10 +245,10 @@ def _repair_patterns(words: list, freq) -> list:
             out += [w[0], w[1:]]
             continue
         # 二|〇|二|四: a year read out digit by digit.
-        if '〇' in prev + w and prev and all(c in _DIGIT_CHARS for c in prev + w):
+        if ('〇' in prev + w or '零' in prev + w) and prev and all(c in _DIGIT_CHARS for c in prev + w):
             out[-1] = prev + w
             continue
-        if '〇' in prev and w[1:] == '年' and w[0] in _DIGIT_CHARS and all(
+        if ('〇' in prev or '零' in prev) and w[1:] == '年' and w[0] in _DIGIT_CHARS and all(
                 c in _DIGIT_CHARS for c in prev):
             out[-1:] = [prev + w[0], '年']
             continue

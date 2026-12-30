@@ -186,7 +186,7 @@ def test_ja_second_speaker_label_is_not_clickable():
     spans, toks = _analyze("ja", "（アリス）どうして？\n（ボブ）知らない")
     words = [t[0] for t in toks]
     assert "アリス" not in words and "ボブ" not in words
-    assert "知らない" in words and "どう" in words
+    assert "知らない" in words and "どうして" in words
     assert "\n" in _joined(spans)
 
 

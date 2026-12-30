@@ -119,7 +119,7 @@ def test_ja_token_span_indices_still_align_after_drop():
 @ja
 def test_ja_unlabelled_line_keeps_all_words():
     _spans, words = _words("ja", "普通の日本語だよ")
-    assert "普通" in words and "日本" in words
+    assert words == ["普通", "の", "日本語だ", "よ"]
 
 
 @zh

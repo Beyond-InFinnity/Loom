@@ -1,0 +1,87 @@
+"""Mandarin word boundaries (loom_core/zh_words.py) as a learner clicks them:
+jieba's invented words, dictionary phrases and miscut patterns, repaired in the
+one segmentation the ruby, the romanization line and the tokens share.
+"""
+import pytest
+
+from loom_core.romanize import build_word_tokens, get_annotation_func, get_romanizer
+
+
+def _words(text, lang="zh-Hans"):
+    func = get_annotation_func(lang)
+    spans = func(text)
+    toks = build_word_tokens(text, lang, spans, func)
+    for word, _lemma, _pos, _reading, start, length in toks:
+        assert "".join(s[0] for s in spans[start:start + length]) == word
+    return [t[0] for t in toks]
+
+
+@pytest.mark.parametrize("text, words", [
+    # jieba's HMM glued a function word to its neighbour
+    ("我要去北京", ["我", "要", "去", "北京"]),
+    ("这是怎么回事", ["这", "是", "怎么回事"]),
+    ("我洗个澡", ["我", "洗", "个", "澡"]),
+    ("太难了", ["太", "难", "了"]),
+    ("他在等着呢", ["他", "在", "等", "着", "呢"]),
+    # its dictionary lists pronoun / demonstrative / 很 phrases as words
+    ("我爱你", ["我", "爱", "你"]),
+    ("这件衣服很漂亮", ["这", "件", "衣服", "很", "漂亮"]),
+    ("我会这次", ["我", "会", "这", "次"]),
+    ("那时候很多人", ["那", "时候", "很", "多", "人"]),
+])
+def test_function_words_are_their_own_token(text, words):
+    assert _words(text) == words
+
+
+@pytest.mark.parametrize("text, word", [
+    ("我们走吧", "我们"), ("你好", "你好"), ("这个好", "这个"), ("那么大", "那么"),
+    ("我想家了", "想家"), ("这下好了", "这下"),
+    # unknown names and new nouns have no function word at the edge
+    ("王强来了", "王强"), ("加我微信", "微信"),
+])
+def test_real_words_stay_whole(text, word):
+    assert word in _words(text)
+
+
+@pytest.mark.parametrize("text, words", [
+    ("下个星期三见", ["下个", "星期三", "见"]),
+    ("这个礼拜天", ["这个", "礼拜天"]),
+    ("一个星期一次", ["一个", "星期", "一次"]),
+    ("你要不要来", ["你", "要不要", "来"]),
+    ("能不能快点", ["能不能", "快点"]),
+    ("孩子们在哪", ["孩子们", "在", "哪"]),
+    ("我找不到他", ["我", "找不到", "他"]),
+    ("我有五本书", ["我", "有", "五", "本", "书"]),
+    ("二〇二四年", ["二〇二四", "年"]),
+    ("他睁着眼睡觉", ["他", "睁", "着", "眼", "睡觉"]),
+])
+def test_miscut_patterns(text, words):
+    assert _words(text) == words
+
+
+def test_traditional_gets_the_same_boundaries():
+    assert _words("這是我的書", "zh-Hant") == ["這", "是", "我", "的", "書"]
+    assert _words("他睡著了", "zh-Hant") == ["他", "睡著", "了"]
+    assert _words("妳們要不要來", "zh-Hant") == ["妳們", "要不要", "來"]
+    # Traditional text on a track labelled Simplified is not pulled apart.
+    assert "我們" in _words("我們走吧")
+    assert "哪裡" in _words("你在哪裡")
+
+
+def test_traditional_lemma_is_a_dictionary_spelling():
+    def lemmas(text):
+        func = get_annotation_func("zh-Hant")
+        return {t[0]: t[1] for t in build_word_tokens(text, "zh-Hant", func(text), func)}
+    assert lemmas("甚麼")["甚麼"] == "什麼"
+    assert lemmas("妳們好")["妳們"] == "你們"
+    assert lemmas("妳是誰")["妳"] == "妳"
+
+
+@pytest.mark.parametrize("text, zhe", [
+    ("他看著我", "zhe"), ("門開著呢", "zhe"), ("她是著名作家", "zhù"),
+    ("這是名著", "zhù"), ("看著名單", "zhe"), ("別著急", "zháo"),
+])
+def test_traditional_zhe_is_read_as_the_particle(text, zhe):
+    func = get_annotation_func("zh-Hant")
+    assert dict(func(text))["著"] == zhe
+    assert zhe in get_romanizer("zh-Hant")(text).lower()

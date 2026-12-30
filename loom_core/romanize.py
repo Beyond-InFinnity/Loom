@@ -66,6 +66,8 @@ import re
 import threading
 import time
 
+from . import ja_words, zh_words
+
 # ---------------------------------------------------------------------------
 # Engine versions — cache-key discipline (ROMANIZATION_CACHE.md gotcha #1)
 # ---------------------------------------------------------------------------
@@ -319,14 +321,24 @@ ENGINE_VERSIONS: dict[str, int] = {
     #       (háng), 音樂 lè (yuè), 睡覺 jué (jiào); ordinal 一 keeps its citation
     #       tone (第一个 dì yī gè).  yue too: explicit pinyin/zhuyin on yue/zh-HK
     #       codes runs the same Mandarin code and is cached under 'yue'.
+    #   2026-12-30 word tokenization (ja_words.py / zh_words.py):
+    #   ja v9: words are joined where a learner reads one word (三|時, お|金,
+    #       日曜|日, 何|か, 行け|ば, 泣き|出す); lemmas are the word as written,
+    #       not UniDic's merged heading (帰る was 返る, 撮る was 取る); readings
+    #       that depend on the neighbour (四時 よじ, 三本 さんぼん, お母さん,
+    #       何を なに, 日本人 じん), so spans and romaji change too.
+    #   zh v7 / yue v8: words jieba invents or lists as phrases are split
+    #       (我要, 我爱你, 很多人), patterns it cuts wrong are repaired (星期|三,
+    #       是不是, 睡|着|了), and Traditional forms its t2s bridge missed (甚麼,
+    #       著 as the aspect particle: zhe, not zhù).
     #   (zh-Hant +1 lives in _ENGINE_VERSION_VARIANT_BUMPS below: poisoned
     #   (zh-Hant, 'Pinyin') rows, without cold-starting zh-Hans.  Explicit-
     #   Jyutping rows under zh-Hans are NOT flushed — their only change is
     #   syllable grouping/whitespace, and a 'zh' bump would recompute every
     #   Mandarin row to fix a niche setting.)
-    "ja": 8,
-    "zh": 6,
-    "yue": 7,
+    "ja": 9,
+    "zh": 7,
+    "yue": 8,
     "th": 2,
     "ko": 4,
     "es": 3,
@@ -1112,6 +1124,20 @@ def borrow_ja_tagger():
         yield tagger
 
 
+def japanese_word_pieces(words) -> dict:
+    """word → its pieces (ja_words.word_pieces) for the *words* that are
+    compounds.  {} when MeCab isn't installed."""
+    out = {}
+    with borrow_ja_tagger() as tagger:
+        if tagger is None:
+            return out
+        for word in words:
+            pieces = ja_words.word_pieces([ja_words.read_morph(m) for m in tagger(word)])
+            if pieces:
+                out[word] = pieces
+    return out
+
+
 def get_shared_ja_tagger():
     """Lazily build ONE module-level fugashi (MeCab) Tagger, shared by the
     furigana/romaji pipeline and the grammar analyzer — MeCab is heavy (~tens of
@@ -1214,6 +1240,15 @@ def _ja_katakana_run_is_predicate(frags: list) -> bool:
         if not ok:
             return False
     return True
+
+
+def _count_covering(morphs: list, start: int, length: int) -> int:
+    """How many morphemes from *start* on make up *length* characters."""
+    k = start
+    while length > 0 and k < len(morphs):
+        length -= len(morphs[k].surface)
+        k += 1
+    return k - start
 
 
 def _make_japanese_pipeline():
@@ -1341,7 +1376,7 @@ def _make_japanese_pipeline():
                 i += 1
         return merged
 
-    def _should_merge_for_romaji(pos1, pos2, next_surface, next_pos1, next_pos2, next_lemma):
+    def _should_merge_for_romaji(kana, pos1, pos2, next_surface, next_pos1, next_pos2, next_lemma):
         """Whether current token should merge with next in romaji output.
 
         Merges verb/auxiliary chains into single phonological words so that
@@ -1352,6 +1387,9 @@ def _make_japanese_pipeline():
         for readability (e.g. 'shihai sareteita' not 'shihaisareteita',
         'kaette kita' not 'kaettekita').
         """
+        # Rule 0: a numeral ending in っ geminates into its counter (いっ+かい).
+        if kana and kana[-1] == 'ッ' and pos2 == '数詞':
+            return True
         # Rule 1: Auxiliary verb (た, だ, れる, etc.) after verb/aux/adj/suffix
         # or after conjunctive particle (て+た).
         # EXCEPTION: ます/です are sentence-enders — keep separate for readability
@@ -1422,6 +1460,7 @@ def _make_japanese_pipeline():
             _romaji_meta['particle_ha'] = set()
             _romaji_meta['token_meta'] = []
             _romaji_meta['layout'] = frozenset()
+            _romaji_meta['morphs'] = []
             _romaji_meta['markup_kana'] = {}
             return []
         # Tier 1: extract author annotations from the raw text (before stripping).
@@ -1443,38 +1482,15 @@ def _make_japanese_pipeline():
         # routes strip the markup first).  A line without markup is one parse,
         # as before.  Each segment's words are materialized before the next
         # parse (a new parse invalidates the previous Nodes).
-        raw_tokens = []
+        raw_morphs = []
         with borrow_ja_tagger() as shared:
             for segment in _split_off_speaker_markup(clean):
                 words = (shared or tagger)(segment)
-                for word in words:
-                    surface = word.surface
-                    if not surface:
-                        continue
-                    kana = pos1 = pos2 = lemma = None
-                    try:
-                        kana = word.feature.kana
-                        if kana is None or kana == '*':
-                            kana = None
-                    except (AttributeError, IndexError):
-                        pass
-                    try:
-                        pos1 = word.feature.pos1 or ''
-                    except (AttributeError, IndexError):
-                        pos1 = ''
-                    try:
-                        pos2 = word.feature.pos2 or ''
-                    except (AttributeError, IndexError):
-                        pos2 = ''
-                    try:
-                        lemma = word.feature.lemma or ''
-                    except (AttributeError, IndexError):
-                        lemma = ''
-                    # Override: 私 defaults to ワタクシ in UniDic — ワタシ is the
-                    # modern standard reading used in virtually all anime/media.
-                    if surface == '私' and kana == 'ワタクシ':
-                        kana = 'ワタシ'
-                    raw_tokens.append((surface, kana, pos1, pos2, lemma))
+                # Copied to plain strings here, then corrected for context
+                # (counters, 何, お母さん …) within the segment.
+                raw_morphs.extend(ja_words.fix_readings(
+                    [ja_words.read_morph(word) for word in words if word.surface]))
+        raw_tokens = [(m.surface, m.kana, m.pos1, m.pos2, m.lemma) for m in raw_morphs]
 
         # Phase 2: Merge adjacent katakana fragments (fixes name splitting) —
         # but never across source whitespace (a gap before token j).
@@ -1484,6 +1500,17 @@ def _make_japanese_pipeline():
             if raw_starts[j] > raw_starts[j - 1] + len(raw_tokens[j - 1][0])
         )
         tokens = _merge_katakana_fragments(raw_tokens, breaks)
+        # The full morpheme behind each token, for the word grouping; a merged
+        # katakana run keeps its first fragment's with the run's surface + lemma.
+        token_morphs = []
+        k = 0
+        for surface, kana, _pos1, _pos2, lemma in tokens:
+            m = raw_morphs[k]
+            if m.surface != surface:
+                k += _count_covering(raw_morphs, k, len(surface)) - 1
+                m = m._replace(surface=surface, kana=kana, lemma=lemma, orth_base='')
+            token_morphs.append(m)
+            k += 1
 
         # Phase 3: Build spans + compute romaji metadata
         result = []
@@ -1541,7 +1568,7 @@ def _make_japanese_pipeline():
             if idx + 1 < len(tokens):
                 next_surface, _, next_pos1, next_pos2, next_lemma = tokens[idx + 1]
                 should_merge = _should_merge_for_romaji(
-                    pos1, pos2, next_surface, next_pos1, next_pos2, next_lemma)
+                    kana, pos1, pos2, next_surface, next_pos1, next_pos2, next_lemma)
             merge_mask.append(should_merge)
 
         # Phase 4: Put back the text MeCab never surfaced.  Phases 1-3 run in
@@ -1556,7 +1583,8 @@ def _make_japanese_pipeline():
         #
         # Every per-span side table is re-keyed into the interleaved index
         # space so its consumers stay aligned:
-        #   * token_meta   — layout spans get (None, '') (no lemma, no POS);
+        #   * token_meta   — layout spans get (None, '') (no lemma, no POS), and
+        #     token_morphs None;
         #   * particle_ha  — shifted to the は's new span index;
         #   * merge_mask   — a layout span inherits the mask of the morpheme
         #     BEFORE it, so it is TRANSPARENT to the verb-chain merge: MeCab
@@ -1587,12 +1615,14 @@ def _make_japanese_pipeline():
         starts = _surface_offsets(clean, [s for s, _ in result])
         if starts is not None:
             spans_out, meta_out, mask_out, ha_out, author_out = [], [], [], set(), set()
+            morphs_out = []
             cur = 0
             for k, pos in enumerate(starts):
                 if pos > cur and k:  # interior gap (a leading one is dropped)
                     layout.add(len(spans_out))
                     spans_out.append((clean[cur:pos], None))
                     meta_out.append((None, ''))
+                    morphs_out.append(None)
                     mask_out.append(merge_mask[k - 1])
                 if k in particle_ha:
                     ha_out.add(len(spans_out))
@@ -1600,6 +1630,7 @@ def _make_japanese_pipeline():
                     author_out.add(len(spans_out))
                 spans_out.append(result[k])
                 meta_out.append(token_meta[k])
+                morphs_out.append(token_morphs[k])
                 mask_out.append(merge_mask[k])
                 cur = pos + len(result[k][0])
             tail = clean[cur:]
@@ -1609,9 +1640,11 @@ def _make_japanese_pipeline():
                 layout.add(len(spans_out))
                 spans_out.append((tail, None))
                 meta_out.append((None, ''))
+                morphs_out.append(None)
                 mask_out.append(False)
             result, token_meta, merge_mask, particle_ha = spans_out, meta_out, mask_out, ha_out
             author_read = author_out
+            token_morphs = morphs_out
 
         # Phase 5: over a speaker label, only the AUTHOR's reading.  A kept
         # kanji label — （新田）, （伏黒）, （藤沼弟） — got MeCab's tier-3 furigana,
@@ -1639,6 +1672,7 @@ def _make_japanese_pipeline():
         _romaji_meta['particle_ha'] = particle_ha
         _romaji_meta['token_meta'] = token_meta
         _romaji_meta['layout'] = frozenset(layout)
+        _romaji_meta['morphs'] = token_morphs
         _romaji_meta['markup_kana'] = markup_kana
         return result
 
@@ -1702,6 +1736,7 @@ def _make_japanese_pipeline():
         'merge_mask': _romaji_meta.get('merge_mask', []),     # merge span i with i+1?
         'particle_ha': _romaji_meta.get('particle_ha', set()),  # spans where は is pronounced わ
         'layout': _romaji_meta.get('layout', frozenset()),    # source-whitespace spans
+        'morphs': _romaji_meta.get('morphs', []),             # per-span Morph, None at layout
     }
 
     return resolve_spans, spans_to_romaji
@@ -3952,20 +3987,30 @@ def _zh_segment_memo(clean: str, traditional: bool) -> tuple:
 def _zh_segment_compute(clean: str, traditional: bool) -> tuple:
     if not clean:
         return (), clean
-    import jieba  # lazy
-    import logging as _logging
-    _logging.getLogger('jieba').setLevel(_logging.WARNING)
     if not traditional:
-        return tuple(jieba.cut(clean)), clean
+        return tuple(_zh_cut(clean)), clean
     simplified = _get_t2s().convert(clean)
     if len(simplified) != len(clean):
-        return tuple(jieba.cut(clean)), None
+        return tuple(_zh_cut(clean)), None
+    # 看著 → 看着, 妳 → 你: aspect 著 and the Traditional-only pronouns, which
+    # OpenCC leaves alone and neither jieba nor pypinyin knows (著 read zhù).
+    simplified = zh_words.bridge_traditional(simplified)
     words = []
     pos = 0
-    for sw in jieba.cut(simplified):
+    for sw in _zh_cut(simplified):
         words.append(clean[pos:pos + len(sw)])
         pos += len(sw)
     return tuple(words), simplified
+
+
+def _zh_cut(simplified: str) -> list:
+    """jieba's words for a Simplified line, with its boundary mistakes repaired
+    (loom_core/zh_words.py).  Concatenation of the result == the input."""
+    import jieba  # lazy
+    import logging as _logging
+    _logging.getLogger('jieba').setLevel(_logging.WARNING)
+    words = list(jieba.cut(simplified))          # loads the dictionary
+    return zh_words.refine_words(words, jieba.dt.FREQ.get)
 
 
 def _jieba_words(clean: str, *, traditional: bool = False) -> list:
@@ -4207,15 +4252,6 @@ def _is_lookupable_word(s: str) -> bool:
     return any(c.isalnum() or _is_cjk(c) for c in s)
 
 
-def _clean_ja_lemma(lemma: "str | None") -> "str | None":
-    """UniDic lemmas sometimes carry a '-<disambiguator>' suffix (私 → 私-代名詞)
-    that would miss a JMdict headword lookup; strip it (real Japanese lemmas
-    contain no ASCII hyphen)."""
-    if not lemma:
-        return None
-    return lemma.split('-', 1)[0] or None
-
-
 # Content-bearing 助動詞 that carry their own dictionary meaning and must NOT be
 # absorbed into a preceding NOUN by the word-token grouping (they'd lose the
 # lookup + have no grammar-pill fallback on a noun head).  らしい = evidential
@@ -4248,8 +4284,12 @@ def _japanese_tokens(spans: list, annotation_func) -> list:
     # and they are kept out of its surface + reading: the span range still
     # covers the layout, the lookup word does not ("言った", never "言っ\nた").
     layout = meta.get('layout', frozenset())
+    morphs = meta.get('morphs', [])
+    if len(morphs) != len(spans):
+        return []  # not this func's own spans (unexpected) — omit, don't mis-map
 
-    tokens = []
+    # 1. The inflection chains: the romaji merge mask + absorbed auxiliaries.
+    chains = []
     n = len(spans)
     i = 0
     while i < n:
@@ -4285,30 +4325,33 @@ def _japanese_tokens(spans: list, annotation_func) -> list:
                 j = k
             else:
                 break
+        chains.append((i, j))
+        i = j + 1
+
+    # 2. Words: compounds, counters, frozen phrases (loom_core/ja_words.py).
+    tokens = []
+    for lo, hi, lemma in ja_words.group_words(morphs, chains):
         # Trim leading/trailing punctuation-only spans so the clickable word is
         # the word itself, not the word plus its trailing ellipsis/quote (は… →
         # は, そうか… → か).  A span is "content" if it holds any alnum/CJK char;
         # a merged 補助記号 like … is not, so it drops out of the surface.
         # Layout spans are trimmed the same way (they are never a word's edge).
-        lo, hi = i, j
         while lo <= hi and (lo in layout or not _is_lookupable_word(spans[lo][0])):
             lo += 1
         while hi >= lo and (hi in layout or not _is_lookupable_word(spans[hi][0])):
             hi -= 1
-        if lo <= hi:
-            group = spans[lo:hi + 1]
-            word = "".join(s[0] for off, s in enumerate(group) if (lo + off) not in layout)
-            # Contextual reading: kanji spans carry a kana reading; kana spans
-            # read as themselves; particle は → わ.
-            reading = "".join(
-                "わ" if (lo + off) in particle_ha else (rdg or surf)
-                for off, (surf, rdg) in enumerate(group)
-                if (lo + off) not in layout
-            )
-            head_lemma, head_pos = token_meta[lo] if lo < len(token_meta) else (None, '')
-            lemma = _clean_ja_lemma(head_lemma) or word
-            tokens.append((word, lemma, [head_pos] if head_pos else [], reading or None, lo, hi - lo + 1))
-        i = j + 1
+        if lo > hi:
+            continue
+        inside = [k for k in range(lo, hi + 1) if k not in layout]
+        word = "".join(spans[k][0] for k in inside)
+        # Contextual reading: kanji spans carry a kana reading; kana spans
+        # read as themselves; particle は → わ.
+        reading = "".join("わ" if k in particle_ha else (spans[k][1] or spans[k][0]) for k in inside)
+        # The part of speech of a word with a prefix (お|金) is its head's.
+        head = next((morphs[k] for k in inside if morphs[k].pos1 != '接頭辞'), morphs[lo])
+        if not lemma:
+            lemma = ja_words.word_lemma([morphs[k] for k in inside]) or word
+        tokens.append((word, lemma, [head.pos1] if head.pos1 else [], reading or None, lo, hi - lo + 1))
     return tokens
 
 
@@ -4330,9 +4373,11 @@ def _chinese_tokens(text: str, spans: list, lang_code: str) -> list:
     for w in _jieba_words(clean, traditional=traditional):
         n = len(w)
         if n and _is_lookupable_word(w):
-            # lemma == word (no inflection); reading None → card uses /define's
+            # lemma == word (no inflection), except a Traditional spelling the
+            # dictionary lacks (甚麼 → 什麼); reading None → card uses /define's
             # pinyin.  Token tuple shape matches Japanese (…, reading, start, len).
-            tokens.append((w, w, [], None, offset, n))
+            lemma = zh_words.traditional_lemma(w) if traditional else w
+            tokens.append((w, lemma, [], None, offset, n))
         offset += n
     return tokens
 
